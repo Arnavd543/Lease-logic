@@ -44,7 +44,7 @@ class LeaseAnalysisState(TypedDict):
     """AI analysis of what the lease says"""
     
     lease_retrieval_score: Optional[float]
-    """Quality score of lease retrieval (0-10)"""
+    """Quality score of lease retrieval (0.0-1.0 similarity, higher is better)"""
     
     
     # ========== LAW AGENT OUTPUTS ==========
@@ -57,7 +57,7 @@ class LeaseAnalysisState(TypedDict):
     """AI analysis of what the law requires"""
     
     law_retrieval_score: Optional[float]
-    """Quality score of law retrieval (0-10)"""
+    """Quality score of law retrieval (0.0-1.0 similarity, higher is better)"""
     
     
     # ========== VERIFIER OUTPUTS ==========
@@ -74,6 +74,12 @@ class LeaseAnalysisState(TypedDict):
     
     requery_reasoning: Optional[str]
     """Explanation of why requery is needed (or why not)"""
+
+    best_quality_grade: Optional[float]
+    """Highest retrieval quality grade observed across iterations"""
+
+    best_snapshot: Optional[Dict[str, Any]]
+    """Snapshot of retrieval state from the highest-graded iteration"""
     
     
     # ========== SYNTHESIS OUTPUTS ==========

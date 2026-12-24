@@ -1,62 +1,83 @@
+import sys
+
 from dotenv import load_dotenv
+
+from src.chains.corrective_rag import RetrievalGrader
+from src.utils.state import LeaseAnalysisState
+
 load_dotenv()
 
-from src.utils.state import LeaseAnalysisState
-from src.chains.corrective_rag import RetrievalGrader
+MAX_ITERATIONS = 3
 
-def verifier_agent_node(state: LeaseAnalysisState):
+
+def _get_max_iterations() -> int:
+    sup = sys.modules.get("src.agents.supervisor")
+    if sup is not None and hasattr(sup, "MAX_ITERATIONS"):
+        return sup.MAX_ITERATIONS
+    return MAX_ITERATIONS
+
+
+def verifier_agent_node(state: LeaseAnalysisState) -> dict:
     """
-    Grade retrieval quality and decide if requery needed.
+    Grade retrieval quality, track best iteration snapshot, and decide if requery is needed.
 
-    Evaluates retrieval from appropriate agents based on query scope:
-    - "lease_only": Only grades lease documents
-    - "law_only": Only grades law documents
-    - "both": Grades combined lease + law documents
-
-    If quality < 7/10, triggers requery with refined query.
+    When transitioning to synthesis (grade >= 7 or max iterations reached),
+    merges the highest-graded iteration's snapshot back into the returned update dict.
     """
-
-    print("[✓] Verifier Agent: Grading retrieval quality...")
-
-    # Get query scope to determine what to grade
     scope = state.get("query_scope", "both")
-
-    # Combine documents based on scope
     combined_docs = []
 
     if scope in ["lease_only", "both"] and state.get("lease_context"):
         combined_docs.extend(state["lease_context"])
-        print(f"   Grading {len(state['lease_context'])} lease documents")
 
     if scope in ["law_only", "both"] and state.get("law_context"):
         combined_docs.extend(state["law_context"])
-        print(f"   Grading {len(state['law_context'])} law documents")
 
-    print(f"   Scope: {scope}, Total docs: {len(combined_docs)}")
-
-    # Grade retrieval quality
     grader = RetrievalGrader()
-
     grade_result = grader.grade(
         query=state["user_query"],
-        retrieved_docs=combined_docs
+        retrieved_docs=combined_docs,
     )
 
     grade = grade_result["grade"]
     reasoning = grade_result["reasoning"]
+    needs_requery = grade < 7
 
-    print(f"   Grade: {grade}/10")
-    print(f"   Requery needed: {grade < 7}")
-    print(f"   Reason: {reasoning}")
+    current_count = state.get("requery_count", 0) or 0
+    next_count = current_count + 1
 
-    # Increment counter for next iteration
-    current_count = state.get("requery_count", 0)
-
-    # Update state
-    return {
+    current_snapshot = {
+        "lease_context": state.get("lease_context"),
+        "lease_finding": state.get("lease_finding"),
+        "lease_retrieval_score": state.get("lease_retrieval_score"),
+        "law_context": state.get("law_context"),
+        "law_finding": state.get("law_finding"),
+        "law_retrieval_score": state.get("law_retrieval_score"),
         "retrieval_quality_grade": grade,
-        "needs_requery": grade < 7,
         "requery_reasoning": reasoning,
-        "requery_count": current_count + 1,
-        "agent_logs": [f"Verifier: Grade {grade}/10, requery={grade < 7}, scope={scope}"]
+        "current_query": state.get("current_query", state.get("user_query")),
     }
+
+    prev_best = state.get("best_quality_grade")
+    prev_snapshot = state.get("best_snapshot")
+    if prev_snapshot is None or prev_best is None or grade > prev_best:
+        best_grade = grade
+        best_snapshot = current_snapshot
+    else:
+        best_grade = prev_best
+        best_snapshot = prev_snapshot
+
+    updates = {
+        "retrieval_quality_grade": grade,
+        "needs_requery": needs_requery,
+        "requery_reasoning": reasoning,
+        "requery_count": next_count,
+        "best_quality_grade": best_grade,
+        "best_snapshot": best_snapshot,
+        "agent_logs": [f"Verifier: Grade {grade}/10, requery={needs_requery}, scope={scope}"],
+    }
+
+    if not needs_requery or next_count >= _get_max_iterations():
+        updates.update(best_snapshot)
+
+    return updates

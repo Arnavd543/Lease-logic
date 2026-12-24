@@ -1,26 +1,32 @@
 # Version control
-.git
+.git/
 .gitignore
 
 # Python
-__pycache__
+__pycache__/
 *.pyc
 *.pyo
-*.egg-info
+*.egg-info/
 *.egg
 venv/
 env/
 
-# Environment
+# Environment & secrets
 .env
-.env.local
+.env.*
+!.env.example
 
-# Documentation
+# Runtime data & documents
+data/vector_stores/
+data/leases/
+*.pdf
+*.sqlite3
+
+# Documentation, tests & notebooks
 *.md
 docs/
-
-# Tests
 tests/
+notebooks/
 *.log
 
 # IDE
